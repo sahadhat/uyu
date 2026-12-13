@@ -81,7 +81,7 @@ function aggregate(events, range, cutoff) {
   const accountToWallet = new Map();
   for (const event of [...events.minted, ...events.redeemed]) {
     const p = event.parsedJson || {};
-    if (p.account_id && p.owner) accountToWallet.set(String(p.account_id).toLowerCase(), String(p.owner).toLowerCase());
+    if (p.account_id && p.owner) accountToWallet.set(idString(p.account_id), String(p.owner).toLowerCase());
   }
   const sorted = [...events.minted, ...events.redeemed, ...events.settled]
     .sort((a, b) => Number(a.timestampMs || 0) - Number(b.timestampMs || 0));
