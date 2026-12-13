@@ -132,13 +132,23 @@ Deno.serve(async (req) => {
         .map(({ parsed }) => parsed.account_id ?? parsed.accountId ?? parsed.account)
         .filter(Boolean).map((id: unknown) => String(id).toLowerCase()))];
       const accountOwners = new Map<string, string>();
+      const ambiguousAccounts = new Set<string>();
       if (accountIds.length) {
         const { data: ownerRows, error: ownerError } = await db
           .from("predict_events").select("account_id,owner_wallet")
           .in("account_id", accountIds).not("owner_wallet", "is", null);
         if (ownerError) throw ownerError;
         for (const row of ownerRows ?? []) {
-          if (row.account_id && row.owner_wallet) accountOwners.set(String(row.account_id).toLowerCase(), String(row.owner_wallet).toLowerCase());
+          if (!row.account_id || !row.owner_wallet) continue;
+          const key = String(row.account_id).toLowerCase();
+          const wallet = String(row.owner_wallet).toLowerCase();
+          const known = accountOwners.get(key);
+          if (known && known !== wallet) {
+            accountOwners.delete(key);
+            ambiguousAccounts.add(key);
+          } else if (!ambiguousAccounts.has(key)) {
+            accountOwners.set(key, wallet);
+          }
         }
       }
 
