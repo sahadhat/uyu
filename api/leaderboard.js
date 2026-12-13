@@ -56,7 +56,7 @@ const key = (wallet, market, root) => [wallet, market, String(root)].join(":");
 const walletOf = (row) => String(row.owner || "").toLowerCase();
 const field = (row, name) => row?.parsedJson?.[name] ?? row?.[name] ?? 0;
 
-function aggregate(events, range) {
+function aggregate(events, range, cutoff) {
   const byWallet = new Map();
   const positions = new Map();
   const orderToPosition = new Map();
@@ -86,7 +86,7 @@ function aggregate(events, range) {
     const p = event.parsedJson || {};
     const wallet = walletOf(p) || accountToWallet.get(String(p.account_id || "").toLowerCase()) || "";
     if (!wallet || wallet === "0x") continue;
-    if (!wallet) continue;
+    const inRange = !cutoff || Number(event.timestampMs || p.onchain_timestamp_ms || 0) >= cutoff;
     const market = String(p.expiry_market_id || "").toLowerCase();
     const account = String(p.account_id || "").toLowerCase();
     const user = addWallet(wallet);
@@ -106,9 +106,11 @@ function aggregate(events, range) {
       current.orderIds.add(orderId);
       positions.set(id, current);
       orderToPosition.set([wallet, market, orderId].join(":"), id);
-      user.trades += 1;
-      user.volume += cost;
-      history.push({ wallet, type: "Mint", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: cost / 1e6, pnl: null });
+      if (inRange) {
+        user.trades += 1;
+        user.volume += cost;
+        history.push({ wallet, type: "Mint", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: cost / 1e6, pnl: null });
+      }
     } else if (event.type === EVENT_TYPES.redeemed) {
       const root = String(p.position_root_id || p.order_id || "0");
       const id = key(wallet, market, root);
@@ -119,12 +121,14 @@ function aggregate(events, range) {
       const proceeds = n(p.redeem_amount) - n(p.trading_fee) - n(p.builder_fee) -
         n(p.penalty_fee) + n(p.inventory_impact_rebate) - n(txFill.order_fee);
       const pnl = proceeds - allocatedCost;
-      user.payouts += proceeds;
-      user.netProfit += pnl;
-      user.volume += Math.max(0, allocatedCost);
-      if (pnl > 0) user.wins += 1;
-      else if (pnl < 0) user.losses += 1;
-      history.push({ wallet, type: "Close", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: proceeds / 1e6, pnl: pnl / 1e6 });
+      if (inRange && current) {
+        user.payouts += proceeds;
+        user.netProfit += pnl;
+        user.volume += Math.max(0, allocatedCost);
+        if (pnl > 0) user.wins += 1;
+        else if (pnl < 0) user.losses += 1;
+        history.push({ wallet, type: "Close", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: proceeds / 1e6, pnl: pnl / 1e6 });
+      }
       if (current) {
         current.quantity = Math.max(0, oldQuantity - quantity);
         current.cost = Math.max(0, current.cost - allocatedCost);
@@ -142,11 +146,13 @@ function aggregate(events, range) {
       const payout = n(p.payout);
       const cost = current?.cost || 0;
       const pnl = payout - cost;
-      user.payouts += payout;
-      user.netProfit += pnl;
-      if (pnl > 0) user.wins += 1;
-      else if (pnl < 0) user.losses += 1;
-      history.push({ wallet, type: "Settlement", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity: current?.quantity || 0, amount: payout / 1e6, pnl: pnl / 1e6 });
+      if (inRange && current) {
+        user.payouts += payout;
+        user.netProfit += pnl;
+        if (pnl > 0) user.wins += 1;
+        else if (pnl < 0) user.losses += 1;
+        history.push({ wallet, type: "Settlement", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity: current.quantity, amount: payout / 1e6, pnl: pnl / 1e6 });
+      }
       if (current) {
         current.quantity = 0;
         current.cost = 0;
@@ -185,9 +191,9 @@ module.exports = async function handler(req, res) {
     range === "30D" ? now - 30 * 86400000 : 0;
   try {
     const results = await Promise.all(Object.entries(EVENT_TYPES).map(async ([name, type]) =>
-      [name, await readEvents(type, cutoff)]));
+      [name, await readEvents(type, 0)]));
     const streams = Object.fromEntries(results.map(([name, result]) => [name, result.events]));
-    const aggregated = aggregate(streams, range);
+    const aggregated = aggregate(streams, range, cutoff);
     const rows = aggregated.rows.sort((a, b) => b.netProfit - a.netProfit);
     const complete = results.every(([, result]) => result.complete);
     const walletFilter = String(req.query.wallet || "").toLowerCase();
