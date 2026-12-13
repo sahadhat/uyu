@@ -1,0 +1,31 @@
+name: Predict Mainnet event indexer
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: predict-mainnet-indexer
+  cancel-in-progress: false
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Index next Sui Mainnet event pages
+        env:
+          SUPABASE_URL: https://jzxoylxuwqagebusvtnb.supabase.co
+          SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp6eG95bHh1d3FhZ2VidXN2dG5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMTgxNDgsImV4cCI6MjExMjY5NDE0OH0.eiYNpNcwIslEkEPzucPubDU0MElKT1UecsQm7JP2-Tw
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            --header "apikey: $SUPABASE_ANON_KEY" \
+            --header "Content-Type: application/json" \
+            --data '{}' \
+            "$SUPABASE_URL/functions/v1/predict-mainnet-indexer"
