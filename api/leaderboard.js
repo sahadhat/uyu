@@ -74,12 +74,19 @@ function aggregate(events, range) {
     const k = [txKey(event), String(p.account_id || "").toLowerCase(), String(p.expiry_market_id || "").toLowerCase()].join(":");
     fillsByTx.set(k, p);
   }
+  const accountToWallet = new Map();
+  for (const event of [...events.minted, ...events.redeemed]) {
+    const p = event.parsedJson || {};
+    if (p.account_id && p.owner) accountToWallet.set(String(p.account_id).toLowerCase(), String(p.owner).toLowerCase());
+  }
   const sorted = [...events.minted, ...events.redeemed, ...events.settled]
     .sort((a, b) => Number(a.timestampMs || 0) - Number(b.timestampMs || 0));
+  const history = [];
   for (const event of sorted) {
     const p = event.parsedJson || {};
-    const wallet = walletOf(p);
+    const wallet = walletOf(p) || accountToWallet.get(String(p.account_id || "").toLowerCase()) || "";
     if (!wallet || wallet === "0x") continue;
+    if (!wallet) continue;
     const market = String(p.expiry_market_id || "").toLowerCase();
     const account = String(p.account_id || "").toLowerCase();
     const user = addWallet(wallet);
@@ -101,6 +108,7 @@ function aggregate(events, range) {
       orderToPosition.set([wallet, market, orderId].join(":"), id);
       user.trades += 1;
       user.volume += cost;
+      history.push({ wallet, type: "Mint", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: cost / 1e6, pnl: null });
     } else if (event.type === EVENT_TYPES.redeemed) {
       const root = String(p.position_root_id || p.order_id || "0");
       const id = key(wallet, market, root);
@@ -116,6 +124,7 @@ function aggregate(events, range) {
       user.volume += Math.max(0, allocatedCost);
       if (pnl > 0) user.wins += 1;
       else if (pnl < 0) user.losses += 1;
+      history.push({ wallet, type: "Close", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: proceeds / 1e6, pnl: pnl / 1e6 });
       if (current) {
         current.quantity = Math.max(0, oldQuantity - quantity);
         current.cost = Math.max(0, current.cost - allocatedCost);
@@ -137,6 +146,7 @@ function aggregate(events, range) {
       user.netProfit += pnl;
       if (pnl > 0) user.wins += 1;
       else if (pnl < 0) user.losses += 1;
+      history.push({ wallet, type: "Settlement", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity: current?.quantity || 0, amount: payout / 1e6, pnl: pnl / 1e6 });
       if (current) {
         current.quantity = 0;
         current.cost = 0;
@@ -158,7 +168,8 @@ function aggregate(events, range) {
     winRate: (u.wins + u.losses) ? (u.wins / (u.wins + u.losses)) * 100 : 0,
     roi: u.volume ? (u.netProfit / (u.volume)) * 100 : 0,
   }));
-  return rows;
+  history.sort((a, b) => b.timestampMs - a.timestampMs);
+  return { rows, history };
 }
 
 module.exports = async function handler(req, res) {
@@ -176,11 +187,16 @@ module.exports = async function handler(req, res) {
     const results = await Promise.all(Object.entries(EVENT_TYPES).map(async ([name, type]) =>
       [name, await readEvents(type, cutoff)]));
     const streams = Object.fromEntries(results.map(([name, result]) => [name, result.events]));
-    const rows = aggregate(streams, range).sort((a, b) => b.netProfit - a.netProfit);
+    const aggregated = aggregate(streams, range);
+    const rows = aggregated.rows.sort((a, b) => b.netProfit - a.netProfit);
     const complete = results.every(([, result]) => result.complete);
+    const walletFilter = String(req.query.wallet || "").toLowerCase();
+    const walletHistory = walletFilter
+      ? aggregated.history.filter((item) => item.wallet === walletFilter).slice(0, 100)
+      : [];
     res.status(200).json({
       network: "mainnet", range, updatedAt: new Date().toISOString(),
-      complete, partial: !complete, wallets: rows.length, leaderboard: rows.slice(0, 100),
+      complete, partial: !complete, wallets: rows.length, leaderboard: rows.slice(0, 100), history: walletHistory,
       source: "Sui Mainnet fullnode event history",
       note: complete ? null : "RPC page cap reached; results may not include the full requested history.",
     });
