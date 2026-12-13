@@ -1,52 +1,35 @@
-const RPC = "https://fullnode.mainnet.sui.io:443";
-const PREDICT = "0x89aea622e7bb3bdd598bde87dde40ee31c9eed4971b9546e23ec83de3c48bbba";
-const ORDERS = "0x7cd41de311f8f3efb2c239b38773a4010fce3bef0120cd55f479843077c98903";
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
 const EVENT_TYPES = {
-  minted: `${PREDICT}::order_events::OrderMinted`,
-  redeemed: `${PREDICT}::order_events::LiveOrderRedeemed`,
-  settled: `${ORDERS}::queue_events::OpenRecordSettled`,
-  filled: `${ORDERS}::queue_events::QueuedOrderFilled`,
+  minted: "0x89aea622e7bb3bdd598bde87dde40ee31c9eed4971b9546e23ec83de3c48bbba::order_events::OrderMinted",
+  redeemed: "0x89aea622e7bb3bdd598bde87dde40ee31c9eed4971b9546e23ec83de3c48bbba::order_events::LiveOrderRedeemed",
+  settled: "0x7cd41de311f8f3efb2c239b38773a4010fce3bef0120cd55f479843077c98903::queue_events::OpenRecordSettled",
+  filled: "0x7cd41de311f8f3efb2c239b38773a4010fce3bef0120cd55f479843077c98903::queue_events::QueuedOrderFilled",
 };
-const MAX_PAGES = 18;
-const PAGE_SIZE = 100;
+const MAX_ROWS_PER_STREAM = 10000;
 
-async function rpc(method, params) {
-  const response = await fetch(RPC, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+async function readEvents(streamName) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("Supabase read configuration is missing");
+  const url = new URL("/rest/v1/predict_events", SUPABASE_URL);
+  url.searchParams.set("select", "*");
+  url.searchParams.set("stream_name", "eq." + streamName);
+  url.searchParams.set("order", "timestamp_ms.desc,event_index.desc");
+  url.searchParams.set("limit", String(MAX_ROWS_PER_STREAM));
+  const response = await fetch(url, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY },
   });
-  if (!response.ok) throw new Error(`Sui RPC returned HTTP ${response.status}`);
-  const body = await response.json();
-  if (body.error) throw new Error(body.error.message || "Sui RPC error");
-  return body.result;
-}
-
-async function readEvents(type, cutoff) {
-  const events = [];
-  let cursor = null;
-  let complete = false;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const result = await rpc("suix_queryEvents", [
-      { MoveEventType: type }, cursor, PAGE_SIZE, true,
-    ]);
-    const rows = result.data || [];
-    let olderThanWindow = false;
-    for (const event of rows) {
-      const timestamp = Number(event.timestampMs || 0);
-      if (cutoff && timestamp && timestamp < cutoff) {
-        olderThanWindow = true;
-        continue;
-      }
-      events.push(event);
-    }
-    if (olderThanWindow || !result.hasNextPage || !result.nextCursor) {
-      complete = true;
-      break;
-    }
-    cursor = result.nextCursor;
-  }
-  return { events, complete };
+  if (!response.ok) throw new Error("Supabase event query failed: HTTP " + response.status);
+  const rows = await response.json();
+  return {
+    events: rows.map((row) => ({
+      type: row.event_type,
+      parsedJson: row.parsed_json || {},
+      timestampMs: row.timestamp_ms,
+      checkpoint: row.checkpoint,
+      id: { txDigest: row.tx_digest, eventSeq: row.event_index },
+    })).reverse(),
+    complete: rows.length < MAX_ROWS_PER_STREAM,
+  };
 }
 
 const n = (value) => {
@@ -195,8 +178,8 @@ module.exports = async function handler(req, res) {
     range === "7D" ? now - 7 * 86400000 :
     range === "30D" ? now - 30 * 86400000 : 0;
   try {
-    const results = await Promise.all(Object.entries(EVENT_TYPES).map(async ([name, type]) =>
-      [name, await readEvents(type, 0)]));
+    const results = await Promise.all(Object.entries(EVENT_TYPES).map(async ([name]) =>
+      [name, await readEvents(name)]));
     const streams = Object.fromEntries(results.map(([name, result]) => [name, result.events]));
     const aggregated = aggregate(streams, range, cutoff);
     const rows = aggregated.rows.sort((a, b) => b.netProfit - a.netProfit);
@@ -213,11 +196,11 @@ module.exports = async function handler(req, res) {
       : [];
     res.status(200).json({
       network: "mainnet", range, updatedAt: new Date().toISOString(),
-      complete, partial: !complete, wallets: rows.length, totals, leaderboard: rows.slice(0, 100),
+      complete: complete && results.every(([, result]) => result.events.length > 0), partial: !complete || results.some(([, result]) => result.events.length === 0), wallets: rows.length, totals, leaderboard: rows.slice(0, 100),
       profile: walletFilter ? rows.find((row) => row.wallet === walletFilter) || null : null,
       history: walletHistory,
-      source: "Sui Mainnet fullnode event history",
-      note: complete ? null : "RPC page cap reached; results may not include the full requested history.",
+      source: "Sui Mainnet gRPC events indexed in Supabase",
+      note: complete ? "Indexer is still building history from the Predict Mainnet deployment checkpoint; totals are limited to events currently stored." : "Result cap reached; only the most recent indexed event rows are included. Historical wallet metrics may be incomplete.",
     });
   } catch (error) {
     res.status(502).json({ error: "Unable to read Mainnet events", detail: error.message });
