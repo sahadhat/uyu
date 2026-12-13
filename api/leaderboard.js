@@ -100,7 +100,7 @@ function aggregate(events, range, cutoff) {
       const cost = premium + tradingFee + n(p.builder_fee) + n(p.penalty_fee) +
         n(p.inventory_impact_charge) + n(txFill.order_fee);
       const id = key(wallet, market, root);
-      const current = positions.get(id) || { wallet, market, root, quantity: 0, cost: 0, orderIds: new Set() };
+      const current = positions.get(id) || { wallet, market, root, quantity: 0, cost: 0, openedAt: Number(event.timestampMs || p.onchain_timestamp_ms || 0), orderIds: new Set() };
       current.quantity += quantity;
       current.cost += cost;
       current.orderIds.add(orderId);
@@ -124,7 +124,7 @@ function aggregate(events, range, cutoff) {
       if (inRange && current) {
         user.payouts += proceeds;
         user.netProfit += pnl;
-        user.volume += Math.max(0, allocatedCost);
+        if (cutoff && current.openedAt < cutoff) user.volume += Math.max(0, allocatedCost);
         if (pnl > 0) user.wins += 1;
         else if (pnl < 0) user.losses += 1;
         history.push({ wallet, type: "Close", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: proceeds / 1e6, pnl: pnl / 1e6 });
@@ -149,6 +149,7 @@ function aggregate(events, range, cutoff) {
       if (inRange && current) {
         user.payouts += payout;
         user.netProfit += pnl;
+        if (cutoff && current.openedAt < cutoff) user.volume += Math.max(0, cost);
         if (pnl > 0) user.wins += 1;
         else if (pnl < 0) user.losses += 1;
         history.push({ wallet, type: "Settlement", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity: current.quantity, amount: payout / 1e6, pnl: pnl / 1e6 });
