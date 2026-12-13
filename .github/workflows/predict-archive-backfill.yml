@@ -1,35 +1,19 @@
 name: Predict archival history backfill
 
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: predict-archive-backfill
-  cancel-in-progress: false
-
+# Manual only until the native-gRPC archival transport is implemented.
+# The Sui Archival Service does not accept the gRPC-Web transport used by
+# SuiGrpcClient in Supabase Edge Functions.
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: Fetch historical Predict event pages from Sui Archival Service
-        env:
-          SUPABASE_URL: https://jzxoylxuwqagebusvtnb.supabase.co
+      - name: Explain archival transport requirement
         run: |
-          SUPABASE_ANON_KEY="$(sed -n 's/^[[:space:]]*SUPABASE_ANON_KEY: //p' .github/workflows/predict-indexer.yml | head -n1)"
-          test -n "$SUPABASE_ANON_KEY"
-          curl --fail-with-body --silent --show-error \
-            --request POST \
-            --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
-            --header "apikey: $SUPABASE_ANON_KEY" \
-            --header "Content-Type: application/json" \
-            --data '{}' \
-            "$SUPABASE_URL/functions/v1/predict-archive-backfill"
+          echo "Backfill is paused: archive.mainnet.sui.io requires native gRPC."
+          echo "Use a native-gRPC runner and authenticated ingestion bridge.";
