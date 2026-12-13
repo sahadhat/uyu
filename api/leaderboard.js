@@ -202,7 +202,9 @@ module.exports = async function handler(req, res) {
       : [];
     res.status(200).json({
       network: "mainnet", range, updatedAt: new Date().toISOString(),
-      complete, partial: !complete, wallets: rows.length, leaderboard: rows.slice(0, 100), history: walletHistory,
+      complete, partial: !complete, wallets: rows.length, leaderboard: rows.slice(0, 100),
+      profile: walletFilter ? rows.find((row) => row.wallet === walletFilter) || null : null,
+      history: walletHistory,
       source: "Sui Mainnet fullnode event history",
       note: complete ? null : "RPC page cap reached; results may not include the full requested history.",
     });
