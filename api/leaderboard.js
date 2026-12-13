@@ -200,6 +200,12 @@ module.exports = async function handler(req, res) {
     const streams = Object.fromEntries(results.map(([name, result]) => [name, result.events]));
     const aggregated = aggregate(streams, range, cutoff);
     const rows = aggregated.rows.sort((a, b) => b.netProfit - a.netProfit);
+    const totals = rows.reduce((acc, row) => ({
+      trades: acc.trades + row.trades,
+      volume: acc.volume + row.volume,
+      netProfit: acc.netProfit + row.netProfit,
+      payouts: acc.payouts + row.payouts,
+    }), { trades: 0, volume: 0, netProfit: 0, payouts: 0 });
     const complete = results.every(([, result]) => result.complete);
     const walletFilter = String(req.query.wallet || "").toLowerCase();
     const walletHistory = walletFilter
@@ -207,7 +213,7 @@ module.exports = async function handler(req, res) {
       : [];
     res.status(200).json({
       network: "mainnet", range, updatedAt: new Date().toISOString(),
-      complete, partial: !complete, wallets: rows.length, leaderboard: rows.slice(0, 100),
+      complete, partial: !complete, wallets: rows.length, totals, leaderboard: rows.slice(0, 100),
       profile: walletFilter ? rows.find((row) => row.wallet === walletFilter) || null : null,
       history: walletHistory,
       source: "Sui Mainnet fullnode event history",
