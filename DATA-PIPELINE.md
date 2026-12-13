@@ -13,7 +13,7 @@
 - Predict original package: 0x89aea622e7bb3bdd598bde87dde40ee31c9eed4971b9546e23ec83de3c48bbba
 - Predict Orders original package: 0x7cd41de311f8f3efb2c239b38773a4010fce3bef0120cd55f479843077c98903
 - Event streams: OrderMinted, LiveOrderRedeemed, OpenRecordSettled, and QueuedOrderFilled.
-- Initial checkpoint: 321804009.
+- Documented Predict Mainnet deployment checkpoint: 321804009.\n- Operational starting checkpoint: the public fullnode initially returned a lowest-available checkpoint around 350153000, so the indexer falls forward to the node's retained-history floor when older checkpoints are unavailable. This means current All Time results do not include the earliest deployment history.
 
 The indexer stores raw event JSON, parsed fields, transaction digest, event sequence, checkpoint, timestamp, wallet/account IDs, and a resumable per-stream gRPC cursor. Writes are deduplicated by stream + transaction digest + event sequence.
 
