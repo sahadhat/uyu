@@ -1,6 +1,8 @@
 name: Predict archival history backfill
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
