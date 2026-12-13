@@ -54,6 +54,10 @@ const n = (value) => {
 };
 const key = (wallet, market, root) => [wallet, market, String(root)].join(":");
 const walletOf = (row) => String(row.owner || "").toLowerCase();
+const idString = (value) => {
+  if (value && typeof value === "object") value = value.id ?? value.bytes ?? "";
+  return String(value || "").toLowerCase();
+};
 const field = (row, name) => row?.parsedJson?.[name] ?? row?.[name] ?? 0;
 
 function aggregate(events, range, cutoff) {
@@ -71,7 +75,7 @@ function aggregate(events, range, cutoff) {
   const txKey = (event) => event.id?.txDigest || "";
   for (const event of events.filled) {
     const p = event.parsedJson || {};
-    const k = [txKey(event), String(p.account_id || "").toLowerCase(), String(p.expiry_market_id || "").toLowerCase()].join(":");
+    const k = [txKey(event), idString(p.account_id), idString(p.expiry_market_id)].join(":");
     fillsByTx.set(k, p);
   }
   const accountToWallet = new Map();
@@ -84,11 +88,11 @@ function aggregate(events, range, cutoff) {
   const history = [];
   for (const event of sorted) {
     const p = event.parsedJson || {};
-    const wallet = walletOf(p) || accountToWallet.get(String(p.account_id || "").toLowerCase()) || "";
+    const wallet = walletOf(p) || accountToWallet.get(idString(p.account_id)) || "";
     if (!wallet || wallet === "0x") continue;
     const inRange = !cutoff || Number(event.timestampMs || p.onchain_timestamp_ms || 0) >= cutoff;
-    const market = String(p.expiry_market_id || "").toLowerCase();
-    const account = String(p.account_id || "").toLowerCase();
+    const market = idString(p.expiry_market_id);
+    const account = idString(p.account_id);
     const user = addWallet(wallet);
     const txFill = fillsByTx.get([txKey(event), account, market].join(":")) || {};
     if (event.type === EVENT_TYPES.minted) {
