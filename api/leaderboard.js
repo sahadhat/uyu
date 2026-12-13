@@ -69,6 +69,7 @@ function aggregate(events, range, cutoff) {
   const sorted = [...events.minted, ...events.redeemed, ...events.settled]
     .sort((a, b) => Number(a.timestampMs || 0) - Number(b.timestampMs || 0));
   const history = [];
+  let unmatchedCloses = 0;
   for (const event of sorted) {
     const p = event.parsedJson || {};
     const wallet = walletOf(p) || accountToWallet.get(idString(p.account_id)) || "";
@@ -115,6 +116,9 @@ function aggregate(events, range, cutoff) {
         if (pnl > 0) user.wins += 1;
         else if (pnl < 0) user.losses += 1;
         history.push({ wallet, type: "Close", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: proceeds / 1e6, pnl: pnl / 1e6 });
+      } else if (inRange && !current) {
+        unmatchedCloses += 1;
+        history.push({ wallet, type: "Close · entry unavailable", timestampMs: Number(event.timestampMs || p.onchain_timestamp_ms || 0), market, quantity, amount: proceeds / 1e6, pnl: null });
       }
       if (current) {
         current.quantity = Math.max(0, oldQuantity - quantity);
@@ -163,7 +167,7 @@ function aggregate(events, range, cutoff) {
     roi: u.volume ? (u.netProfit / (u.volume)) * 100 : 0,
   }));
   history.sort((a, b) => b.timestampMs - a.timestampMs);
-  return { rows, history };
+  return { rows, history, unmatchedCloses };
 }
 
 module.exports = async function handler(req, res) {
@@ -199,8 +203,9 @@ module.exports = async function handler(req, res) {
       complete: false, partial: true, wallets: rows.length, totals, leaderboard: rows.slice(0, 100),
       profile: walletFilter ? rows.find((row) => row.wallet === walletFilter) || null : null,
       history: walletHistory,
+      unmatchedCloses: aggregated.unmatchedCloses,
       source: "Sui Mainnet gRPC events indexed in Supabase",
-      note: "Partial dataset: the current fullnode history window and indexed event pages do not establish complete Predict Mainnet history. Rankings and wallet metrics may omit older positions.",
+      note: "Partial dataset: the public fullnode does not expose the earliest Predict history. Close events whose original entry is outside the indexed window are shown without P&L and excluded from profit/ROI. " + aggregated.unmatchedCloses + " unmatched close(s) in this selected period.",
     });
   } catch (error) {
     res.status(502).json({ error: "Unable to read Mainnet events", detail: error.message });
