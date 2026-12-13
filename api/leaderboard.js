@@ -196,11 +196,11 @@ module.exports = async function handler(req, res) {
       : [];
     res.status(200).json({
       network: "mainnet", range, updatedAt: new Date().toISOString(),
-      complete: complete && results.every(([, result]) => result.events.length > 0), partial: !complete || results.some(([, result]) => result.events.length === 0), wallets: rows.length, totals, leaderboard: rows.slice(0, 100),
+      complete: false, partial: true, wallets: rows.length, totals, leaderboard: rows.slice(0, 100),
       profile: walletFilter ? rows.find((row) => row.wallet === walletFilter) || null : null,
       history: walletHistory,
       source: "Sui Mainnet gRPC events indexed in Supabase",
-      note: complete ? "Indexer is still building history from the Predict Mainnet deployment checkpoint; totals are limited to events currently stored." : "Result cap reached; only the most recent indexed event rows are included. Historical wallet metrics may be incomplete.",
+      note: "Partial dataset: the current fullnode history window and indexed event pages do not establish complete Predict Mainnet history. Rankings and wallet metrics may omit older positions.",
     });
   } catch (error) {
     res.status(502).json({ error: "Unable to read Mainnet events", detail: error.message });
