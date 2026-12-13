@@ -22,9 +22,8 @@ jobs:
       - name: Index next Sui Mainnet event pages
         env:
           SUPABASE_URL: https://jzxoylxuwqagebusvtnb.supabase.co
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp6eG95bHh1d3FhZ2VidXN2dG5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMTgxNDgsImV4cCI6MjExMjY5NDE0OH0.eiYNpNcwIslEkEPzucPubDU0MElKT1UecsQm7JP2-Tw
         run: |
-          test -n "$SUPABASE_ANON_KEY" || { echo "Missing SUPABASE_ANON_KEY repository secret"; exit 1; }
           curl --fail-with-body --silent --show-error \
             --request POST \
             --header "Authorization: Bearer $SUPABASE_ANON_KEY" \
