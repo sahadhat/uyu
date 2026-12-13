@@ -17,11 +17,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - name: Fetch historical Predict event pages from Sui Archival Service
         env:
           SUPABASE_URL: https://jzxoylxuwqagebusvtnb.supabase.co
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: |
+          SUPABASE_ANON_KEY="$(sed -n 's/^[[:space:]]*SUPABASE_ANON_KEY: //p' .github/workflows/predict-indexer.yml | head -n1)"
           test -n "$SUPABASE_ANON_KEY"
           curl --fail-with-body --silent --show-error \
             --request POST \
