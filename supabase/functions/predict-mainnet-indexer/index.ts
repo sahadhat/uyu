@@ -124,15 +124,33 @@ Deno.serve(async (req) => {
         }
       }
 
-      const rows = events.map((event: any) => {
+      const decodedEvents = events.map((event: any) => ({
+        event,
+        parsed: event.json && typeof event.json === "object" ? decodeProtoValue(event.json) : {},
+      }));
+      const accountIds = [...new Set(decodedEvents
+        .map(({ parsed }) => parsed.account_id ?? parsed.accountId ?? parsed.account)
+        .filter(Boolean).map((id: unknown) => String(id).toLowerCase()))];
+      const accountOwners = new Map<string, string>();
+      if (accountIds.length) {
+        const { data: ownerRows, error: ownerError } = await db
+          .from("predict_events").select("account_id,owner_wallet")
+          .in("account_id", accountIds).not("owner_wallet", "is", null);
+        if (ownerError) throw ownerError;
+        for (const row of ownerRows ?? []) {
+          if (row.account_id && row.owner_wallet) accountOwners.set(String(row.account_id).toLowerCase(), String(row.owner_wallet).toLowerCase());
+        }
+      }
+
+      const rows = decodedEvents.map(({ event, parsed }: any) => {
         const txDigest = event.transactionDigest;
         const eventIndex = Number(event.eventIndex);
         if (!txDigest || !Number.isFinite(eventIndex)) {
           throw new Error(`Malformed ${name} event: missing transactionDigest/eventIndex; fields=${Object.keys(event ?? {}).join(",")}`);
         }
-        const parsed = event.json && typeof event.json === "object" ? decodeProtoValue(event.json) : {};
         const owner = parsed.owner ?? parsed.owner_wallet ?? parsed.wallet ?? parsed.trader;
         const accountId = parsed.account_id ?? parsed.accountId ?? parsed.account;
+        const attributedOwner = owner ? String(owner).toLowerCase() : (accountId ? accountOwners.get(String(accountId).toLowerCase()) : null);
         return {
           event_key: `${name}:${txDigest}:${eventIndex}`,
           event_type: event.eventType || eventType,
@@ -141,7 +159,7 @@ Deno.serve(async (req) => {
           event_index: eventIndex,
           checkpoint: event.checkpoint == null ? checkpoint : Number(event.checkpoint),
           timestamp_ms: parsed.onchain_timestamp_ms != null ? Number(parsed.onchain_timestamp_ms) : null,
-          owner_wallet: owner ? String(owner).toLowerCase() : null,
+          owner_wallet: attributedOwner || null,
           account_id: accountId ? String(accountId).toLowerCase() : null,
           parsed_json: parsed,
           raw_event: toJsonSafe(event),
