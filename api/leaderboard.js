@@ -13,7 +13,7 @@ async function readEvents(streamName) {
   const url = new URL("/rest/v1/predict_events", SUPABASE_URL);
   url.searchParams.set("select", "*");
   url.searchParams.set("stream_name", "eq." + streamName);
-  url.searchParams.set("order", "timestamp_ms.desc,event_index.desc");
+  url.searchParams.set("order", "checkpoint.desc,event_index.desc");
   url.searchParams.set("limit", String(MAX_ROWS_PER_STREAM));
   const response = await fetch(url, {
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY },
@@ -24,7 +24,7 @@ async function readEvents(streamName) {
     events: rows.map((row) => ({
       type: row.event_type,
       parsedJson: row.parsed_json || {},
-      timestampMs: row.timestamp_ms,
+      timestampMs: row.timestamp_ms ?? Number(row.parsed_json?.onchain_timestamp_ms || 0),
       checkpoint: row.checkpoint,
       id: { txDigest: row.tx_digest, eventSeq: row.event_index },
     })).reverse(),
